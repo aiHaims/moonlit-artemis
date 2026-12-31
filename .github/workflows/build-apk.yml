@@ -1,0 +1,51 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # Reuse the signing key between builds, so a new APK can be installed over the previous one
+      - uses: actions/cache@v4
+        with:
+          path: |
+            app/personal.jks
+            keystore.properties
+          key: personal-signing-key-v1
+
+      - name: Create signing key
+        run: |
+          if [ ! -f app/personal.jks ] || [ ! -f keystore.properties ]; then
+            rm -f app/personal.jks keystore.properties
+            PASS=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore app/personal.jks -storetype PKCS12 -alias personal \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$PASS" -keypass "$PASS" -dname "CN=Personal build"
+            printf 'storeFile=personal.jks\nstorePassword=%s\nkeyAlias=personal\nkeyPassword=%s\n' "$PASS" "$PASS" > keystore.properties
+          fi
+
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleNonRoot_gameRelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moonlit-remote-apk
+          path: app/build/outputs/apk/nonRoot_game/release/*.apk
+          if-no-files-found: error
