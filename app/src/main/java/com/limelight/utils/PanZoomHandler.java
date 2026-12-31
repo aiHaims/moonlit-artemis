@@ -189,6 +189,36 @@ public class PanZoomHandler {
         game.updatePipAutoEnter();
     }
 
+    // Pans the stream by a distance in screen pixels
+    public void panBy(float deltaX, float deltaY) {
+        if (parent == null) {
+            parent = (View)streamView.getParent();
+        }
+
+        childX = streamView.getX() + deltaX;
+        childY = streamView.getY() + deltaY;
+        constrainToBounds();
+    }
+
+    // Pans just enough to keep a point of the unscaled stream away from the edges of the screen,
+    // where margin is a fraction of the screen size
+    public void ensureVisible(float x, float y, float margin) {
+        if (parent == null) {
+            parent = (View)streamView.getParent();
+        }
+
+        float marginX = parent.getWidth() * margin;
+        float marginY = parent.getHeight() * margin;
+        float screenX = streamView.getX() + x * scaleFactor;
+        float screenY = streamView.getY() + y * scaleFactor;
+        float targetX = Math.max(marginX, Math.min(screenX, parent.getWidth() - marginX));
+        float targetY = Math.max(marginY, Math.min(screenY, parent.getHeight() - marginY));
+
+        if (targetX != screenX || targetY != screenY) {
+            panBy(targetX - screenX, targetY - screenY);
+        }
+    }
+
     public void setInitialZoomAndPan(float scale, float offsetX, float offsetY) {
         this.scaleFactor = scale;
         // apply to view

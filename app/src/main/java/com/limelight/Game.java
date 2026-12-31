@@ -17,6 +17,7 @@ import com.limelight.binding.input.capture.InputCaptureManager;
 import com.limelight.binding.input.capture.InputCaptureProvider;
 import com.limelight.binding.input.touch.AbsoluteTouchContext;
 import com.limelight.binding.input.touch.RelativeTouchContext;
+import com.limelight.binding.input.touch.RemoteDesktopTouchHandler;
 import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.binding.input.evdev.EvdevListener;
 import com.limelight.binding.input.touch.TouchContext;
@@ -149,6 +150,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private final TouchContext[] touchContextMap = new TouchContext[2];
     private final TouchContext[] trackpadContextMap = new TouchContext[2];
     private PanZoomHandler panZoomHandler;
+    // Only set in the remote desktop mouse modes
+    private RemoteDesktopTouchHandler remoteDesktopTouchHandler;
     private long threeFingerDownTime = 0;
     private long fourFingerDownTime = 0;
     private long fiveFingerDownTime = 0;
@@ -3010,6 +3013,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                         }
                     }
 
+                    if (remoteDesktopTouchHandler != null) {
+                        remoteDesktopTouchHandler.handleTouchEvent(event);
+                        return true;
+                    }
+
                     if (prefConfig.enableMultiTouchScreen && !prefConfig.touchscreenTrackpad &&
                             prefConfig.pinchToZoom && handleTwoFingerGesture(event)) {
                         // Two fingers zoom the stream locally or scroll instead of touching the host
@@ -4067,6 +4075,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     }
     public void toggleZoomMode() {
         this.isPanZoomMode = !this.isPanZoomMode;
+        if (remoteDesktopTouchHandler != null) {
+            remoteDesktopTouchHandler.cancel();
+        }
         if (this.isPanZoomMode) {
             Toast.makeText(this, getString(R.string.pan_zoom_mode_enabled), Toast.LENGTH_SHORT).show();
         } else {
@@ -4142,7 +4153,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
         String savedMouseModeIndexStr = ProfilesManager.getInstance()
                 .getOverlayingSharedPreferences(this)
-                .getString("mouse_mode_list", "0");
+                .getString("mouse_mode_list", PreferenceConfiguration.DEFAULT_MOUSE_MODE);
 
         int savedMouseModeIndex;
         try {
@@ -4264,6 +4275,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             break;
             case 1: // Normal mouse
             case 5: // Normal mouse with swapped buttons
+            case 6: // Remote desktop (touch)
+            case 7: // Remote desktop (trackpad)
                 prefConfig.enableMultiTouchScreen = false;
                 prefConfig.touchscreenTrackpad = false;
                 break;
@@ -4276,6 +4289,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 break;
             default:
                 break;
+        }
+
+        if (remoteDesktopTouchHandler != null) {
+            remoteDesktopTouchHandler.cancel();
+            remoteDesktopTouchHandler = null;
+        }
+        if (mode == 6 || mode == 7) {
+            remoteDesktopTouchHandler = new RemoteDesktopTouchHandler(this, conn, streamView, panZoomHandler, mode == 7);
         }
 
         //Initialize touch contexts

@@ -152,10 +152,10 @@ android {
             // is to please change the applicationId before you publish.
             //
             // TL;DR: Leave the following line alone!
-            applicationIdSuffix ".moonlit"
-            resValue "string", "app_label", "Moonlit Artemis"
-            resValue "string", "app_label_root", "Moonlit Artemis (Root)"
-            resValue "string", "app_label_game", "Moonlit Artemis (Game)"
+            applicationIdSuffix ".moonlit.rd"
+            resValue "string", "app_label", "Moonlit Remote"
+            resValue "string", "app_label_root", "Moonlit Remote (Root)"
+            resValue "string", "app_label_game", "Moonlit Remote (Game)"
             if (keystorePropertiesFile.exists()) {
                 signingConfig signingConfigs.release
             }

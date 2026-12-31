@@ -202,6 +202,8 @@ public class PreferenceConfiguration {
     private static final String DEFAULT_ONSCREEN_KEYBOARD_ALIGN_MODE = "center";
     private static final boolean DEFAULT_SHOW_OVERLAY_TOGGLE_BUTTON = false;
     private static final boolean DEFAULT_SHOW_QUICK_BAR = true;
+    // Remote desktop (touch), also the default in preferences.xml
+    public static final String DEFAULT_MOUSE_MODE = "6";
     private static final boolean DEFAULT_PINCH_TO_ZOOM = true;
 
     private static final boolean DEFAULT_REMEMBER_ZOOM_PAN = false;
@@ -861,7 +863,7 @@ public class PreferenceConfiguration {
         config.usbDriver = prefs.getBoolean(USB_DRIVER_PREF_SRING, DEFAULT_USB_DRIVER);
 
         // Read mouse mode and set touch settings accordingly
-        String mouseMode = prefs.getString("mouse_mode_list", "0");
+        String mouseMode = prefs.getString("mouse_mode_list", DEFAULT_MOUSE_MODE);
         int mouseModeInt = Integer.parseInt(mouseMode);
         switch (mouseModeInt) {
             case 0: // Multi-touch
@@ -870,6 +872,8 @@ public class PreferenceConfiguration {
                 break;
             case 1: // Normal mouse
             case 5: // Normal mouse with swapped buttons
+            case 6: // Remote desktop (touch)
+            case 7: // Remote desktop (trackpad)
                 config.enableMultiTouchScreen = false;
                 config.touchscreenTrackpad = false;
                 break;
