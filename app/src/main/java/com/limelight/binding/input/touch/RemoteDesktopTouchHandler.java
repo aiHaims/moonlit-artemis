@@ -19,16 +19,22 @@ import com.limelight.utils.PanZoomHandler;
  * Nothing is sent to the host when a finger lands. We wait until the gesture is recognized, so
  * pinching or scrolling with two fingers can never click or drag on the host.
  *
- * Touch mode:    tap = left click under the finger, one finger drag = pan the zoomed stream
- * Trackpad mode: tap = left click at the cursor,    one finger drag = move the cursor
- * Both modes:    two finger tap = right click, two finger drag = scroll, pinch = zoom,
+ * Touch mode:    tap = left click under the finger, one finger drag = nothing,
+ *                two finger drag = pan the stream if it is zoomed in, otherwise scroll
+ * Trackpad mode: tap = left click at the cursor, one finger drag = move the cursor,
+ *                two finger drag = scroll
+ * Both modes:    two finger tap = right click, pinch = zoom,
  *                long press then drag = left button drag, long press then release = right click
  */
 public class RemoteDesktopTouchHandler {
-    private static final int LONG_PRESS_TIME = 450;
+    private static final int LONG_PRESS_TIME = 600;
     private static final int TWO_FINGER_TAP_TIME = 400;
     private static final int DOUBLE_TAP_TIME = 300;
     private static final int DOUBLE_TAP_SLOP_DP = 32;
+    // Fingers roll and slide a little while tapping, which must not swallow the click
+    private static final int TAP_SLOP_DP = 20;
+    // Below this the stream counts as not zoomed in
+    private static final float MIN_PAN_SCALE = 1.01f;
     // Hold clicks briefly for the sake of applications that poll the mouse buttons
     private static final int CLICK_HOLD_TIME = 40;
     private static final float SCROLL_SPEED_FACTOR = 3;
@@ -38,11 +44,12 @@ public class RemoteDesktopTouchHandler {
     private enum State {
         IDLE,        // No fingers, or ignoring the remaining fingers until they are lifted
         ONE_PENDING, // One finger down, not recognized yet
-        ONE_MOVE,    // One finger panning the stream or moving the cursor
+        ONE_MOVE,    // One finger moving the cursor (trackpad mode)
         LONG_PRESS,  // Long press recognized, waiting for a drag or a release
         DRAG,        // Dragging with the left button held down
         TWO_PENDING, // Two fingers down, not recognized yet
         SCROLL,
+        PAN,         // Two fingers panning the zoomed stream (touch mode)
         PINCH
     }
 
@@ -53,6 +60,7 @@ public class RemoteDesktopTouchHandler {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final int touchSlop;
     private final float doubleTapSlop;
+    private final float tapSlop;
 
     private State state = State.IDLE;
     private int primaryPointerId;
@@ -84,7 +92,10 @@ public class RemoteDesktopTouchHandler {
         this.panZoomHandler = panZoomHandler;
         this.trackpad = trackpad;
         this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
-        this.doubleTapSlop = DOUBLE_TAP_SLOP_DP * context.getResources().getDisplayMetrics().density;
+        float density = context.getResources().getDisplayMetrics().density;
+        this.doubleTapSlop = DOUBLE_TAP_SLOP_DP * density;
+        // In trackpad mode the cursor has to start moving early
+        this.tapSlop = trackpad ? touchSlop : TAP_SLOP_DP * density;
     }
 
     // Event coordinates must be relative to the parent of the stream view
@@ -198,6 +209,7 @@ public class RemoteDesktopTouchHandler {
 
             case TWO_PENDING:
             case SCROLL:
+            case PAN:
             case PINCH:
                 if (event.getPointerCount() >= 2) {
                     onTwoFingerMove(focusX(event), focusY(event), span(event));
@@ -211,7 +223,8 @@ public class RemoteDesktopTouchHandler {
 
     private void onPrimaryFingerMove(float x, float y) {
         if (state == State.ONE_PENDING || state == State.LONG_PRESS) {
-            if (Math.hypot(x - downX, y - downY) <= touchSlop) {
+            float slop = state == State.ONE_PENDING ? tapSlop : touchSlop;
+            if (Math.hypot(x - downX, y - downY) <= slop) {
                 return;
             }
             handler.removeCallbacks(longPressRunnable);
@@ -220,6 +233,10 @@ public class RemoteDesktopTouchHandler {
                 // The cursor is still where the long press happened, so the drag starts there
                 state = State.DRAG;
                 pressButton(MouseButtonPacket.BUTTON_LEFT);
+            } else if (!trackpad) {
+                // Not a tap, and dragging one finger does nothing. A second finger may still land.
+                state = State.IDLE;
+                return;
             } else {
                 state = State.ONE_MOVE;
                 // Don't jump by the distance it took to recognize the gesture
@@ -231,10 +248,8 @@ public class RemoteDesktopTouchHandler {
 
         if (trackpad) {
             moveCursorBy(x - lastX, y - lastY);
-        } else if (state == State.DRAG) {
-            moveCursorToTouch(x, y);
         } else {
-            panZoomHandler.panBy(x - lastX, y - lastY);
+            moveCursorToTouch(x, y);
         }
         lastX = x;
         lastY = y;
@@ -252,6 +267,8 @@ public class RemoteDesktopTouchHandler {
             if (spanDistance > focusDistance) {
                 state = State.PINCH;
                 panZoomHandler.beginPinch(pinchX(focusX), pinchY(focusY), span);
+            } else if (!trackpad && streamView.getScaleX() > MIN_PAN_SCALE) {
+                state = State.PAN;
             } else {
                 state = State.SCROLL;
                 pendingScrollX = pendingScrollY = 0;
@@ -262,6 +279,8 @@ public class RemoteDesktopTouchHandler {
             }
         } else if (state == State.PINCH) {
             panZoomHandler.updatePinch(pinchX(focusX), pinchY(focusY), span);
+        } else if (state == State.PAN) {
+            panZoomHandler.panBy(focusX - lastFocusX, focusY - lastFocusY);
         } else {
             // Content follows the fingers. They cover less of the video when it is zoomed in.
             float factor = SCROLL_SPEED_FACTOR / streamView.getScaleX();
@@ -301,6 +320,7 @@ public class RemoteDesktopTouchHandler {
                 break;
 
             case SCROLL:
+            case PAN:
                 state = State.IDLE;
                 break;
 
